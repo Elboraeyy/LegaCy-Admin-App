@@ -179,46 +179,6 @@ class _AddProductScreenState extends State<AddProductScreen> {
       _costCtrl.text = s['additionalCosts']?.toString() ?? '';
     }
 
-    final sim = p['similarProducts'] as List<dynamic>?;
-    if (sim != null) {
-      _relatedProducts = sim
-          .whereType<Map>()
-          .map(
-            (sp) => <String, dynamic>{
-              'id': sp['id']?.toString() ?? '',
-              'name': sp['name']?.toString() ?? '',
-              'image': _similarProductImage(sp),
-            },
-          )
-          .where((product) => (product['id'] as String).isNotEmpty)
-          .toList();
-
-      final order = (p['orderedSimilarIds'] as List<dynamic>?)
-          ?.map((id) => id.toString())
-          .toList();
-      if (order != null && order.isNotEmpty) {
-        _relatedProducts.sort((a, b) {
-          final idxA = order.indexOf(a['id']);
-          final idxB = order.indexOf(b['id']);
-          if (idxA == -1 && idxB == -1) return 0;
-          if (idxA == -1) return 1;
-          if (idxB == -1) return -1;
-          return idxA.compareTo(idxB);
-        });
-      }
-    }
-  }
-
-  String? _similarProductImage(Map product) {
-    final direct = product['imageUrl']?.toString();
-    if (direct != null && direct.trim().isNotEmpty) return direct;
-    final images = product['images'];
-    if (images is List && images.isNotEmpty) {
-      final first = images.first;
-      if (first is String) return first;
-      if (first is Map) return first['url']?.toString();
-    }
-    return null;
   }
 
   @override
@@ -400,14 +360,6 @@ class _AddProductScreenState extends State<AddProductScreen> {
         'showInNewArrivals': _newArrivals,
         'showInForYou': _forYou,
         'specs': specs,
-        'similarProductIds': _relatedProducts
-            .map((p) => p['id']?.toString())
-            .whereType<String>()
-            .toList(),
-        'orderedSimilarIds': _relatedProducts
-            .map((p) => p['id']?.toString())
-            .whereType<String>()
-            .toList(),
       };
 
       if (!_isEdit) {
@@ -1369,6 +1321,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
       subtitle: 'Search engine settings and related products',
       icon: LucideIcons.search,
       children: [
+        /* Manual related-product selection is disabled; the website chooses automatically.
         _buildSectionTitle('Related Products', LucideIcons.link2),
         Container(
           padding: const EdgeInsets.all(16),
@@ -1474,6 +1427,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
             ],
           ),
         ),
+        */
         const SizedBox(height: 24),
         _buildSectionTitle('Visibility Options', LucideIcons.eye),
         Row(
