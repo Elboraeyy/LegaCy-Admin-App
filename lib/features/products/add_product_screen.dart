@@ -41,7 +41,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
   final _slugCtrl = TextEditingController();
   final _metaTitleCtrl = TextEditingController();
   final _metaDescCtrl = TextEditingController();
-  final _minStockCtrl = TextEditingController();
+  final _lowStockThresholdCtrl = TextEditingController(text: '1');
 
   // Specs
   final _dialSizeCtrl = TextEditingController();
@@ -129,19 +129,12 @@ class _AddProductScreenState extends State<AddProductScreen> {
     _stockCtrl.text =
         p['stock']?.toString() ?? p['totalStock']?.toString() ?? '';
 
-    String prefilledMinStock = '5';
-    if (p['minStock'] != null) {
-      prefilledMinStock = p['minStock'].toString();
-    } else if (p['variants'] != null && (p['variants'] as List).isNotEmpty) {
-      final v = p['variants'][0];
-      if (v['inventory'] != null && (v['inventory'] as List).isNotEmpty) {
-        final inv = v['inventory'][0];
-        if (inv['minStock'] != null) {
-          prefilledMinStock = inv['minStock'].toString();
-        }
-      }
+    String prefilledLowStockThreshold = '1';
+    final rawSpecs = p['specs'];
+    if (rawSpecs is Map && rawSpecs['lowStockThreshold'] != null) {
+      prefilledLowStockThreshold = rawSpecs['lowStockThreshold'].toString();
     }
-    _minStockCtrl.text = prefilledMinStock;
+    _lowStockThresholdCtrl.text = prefilledLowStockThreshold;
 
     _status = p['status']?.toString() ?? _status;
     _catId = p['categoryId']?.toString() ?? p['categoryRel']?['id']?.toString();
@@ -243,7 +236,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
       _slugCtrl,
       _metaTitleCtrl,
       _metaDescCtrl,
-      _minStockCtrl,
+      _lowStockThresholdCtrl,
       _dialSizeCtrl,
       _dialColorCtrl,
       _caseColorCtrl,
@@ -396,6 +389,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
       addSpec('hourMarkers', _hourMarkersCtrl);
       addSpec('supplierPrice', _supplierPriceCtrl);
       addSpec('additionalCosts', _costCtrl);
+      addSpec('lowStockThreshold', _lowStockThresholdCtrl);
 
       final body = <String, dynamic>{
         'name': _nameCtrl.text.trim(),
@@ -443,9 +437,6 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
       if (_stockCtrl.text.isNotEmpty) {
         body['stock'] = int.tryParse(_stockCtrl.text);
-      }
-      if (_minStockCtrl.text.isNotEmpty) {
-        body['minStock'] = int.tryParse(_minStockCtrl.text);
       }
       final supplierP = double.tryParse(_supplierPriceCtrl.text) ?? 0;
       final additionalC = double.tryParse(_costCtrl.text) ?? 0;
@@ -538,9 +529,9 @@ class _AddProductScreenState extends State<AddProductScreen> {
       }
     }
 
-    final minStock = int.tryParse(_minStockCtrl.text.trim());
-    if (_minStockCtrl.text.trim().isNotEmpty &&
-        (minStock == null || minStock < 0)) {
+    final lowStockThreshold = int.tryParse(_lowStockThresholdCtrl.text.trim());
+    if (_lowStockThresholdCtrl.text.trim().isNotEmpty &&
+        (lowStockThreshold == null || lowStockThreshold < 1)) {
       return 'Enter a valid low-stock threshold.';
     }
     return null;
@@ -748,7 +739,7 @@ class _AddProductScreenState extends State<AddProductScreen> {
             Expanded(
               child: _field(
                 'Low Stock Alert Threshold',
-                _minStockCtrl,
+                _lowStockThresholdCtrl,
                 num: true,
                 icon: LucideIcons.alertTriangle,
                 req: false,

@@ -297,7 +297,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.end,
                                 children: [
                                   Text('${item['available']}', style: GoogleFonts.inter(fontSize: 20, fontWeight: FontWeight.w800, color: statusColor)),
-                                  Text('min: ${item['minStock']}', style: GoogleFonts.inter(fontSize: 10, color: AppColors.textMuted)),
+                                  Text('low-stock threshold: ${item['lowStockThreshold']}', style: GoogleFonts.inter(fontSize: 10, color: AppColors.textMuted)),
                                 ],
                               ),
                             ],
@@ -316,7 +316,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   void _showAdjustmentDialog(Map<String, dynamic> item) {
     final availableCtrl = TextEditingController(text: item['available'].toString());
-    final minStockCtrl = TextEditingController(text: item['minStock'].toString());
     final reasonCtrl = TextEditingController();
     bool isSaving = false;
 
@@ -345,10 +344,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   Expanded(
                     child: _buildInput('Available Stock', availableCtrl, LucideIcons.package, isNumber: true),
                   ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: _buildInput('Min Alert Level', minStockCtrl, LucideIcons.bellRing, isNumber: true),
-                  ),
                 ],
               ),
               const SizedBox(height: 16),
@@ -367,7 +362,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       await client.post('/api/admin/auth/inventory', body: {
                         'id': item['id'],
                         'available': int.tryParse(availableCtrl.text) ?? item['available'],
-                        'minStock': int.tryParse(minStockCtrl.text) ?? item['minStock'],
                         'reason': reasonCtrl.text.trim(),
                       });
                       if (!mounted) return;

@@ -151,7 +151,10 @@ class _ProductsScreenState extends State<ProductsScreen>
       filtered = filtered.where((p) {
         final stock = (p['totalStock'] as num?)?.toInt() ?? 0;
         if (_stockFilter == 'in_stock') return stock > 0;
-        if (_stockFilter == 'low_stock') return stock > 0 && stock <= 5;
+        if (_stockFilter == 'low_stock') {
+          final threshold = (p['lowStockThreshold'] ?? 1) as num;
+          return stock > 0 && stock <= threshold;
+        }
         if (_stockFilter == 'out_of_stock') return stock <= 0;
         return true;
       }).toList();
