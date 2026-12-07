@@ -1,0 +1,184 @@
+name: Build & Release App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (leave empty for auto next: v1, v2, v3...)'
+        required: false
+        default: ''
+      notes:
+        description: 'Optional release notes'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Determine Version
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.ver.outputs.tag }}
+      build_name: ${{ steps.ver.outputs.build_name }}
+      build_number: ${{ steps.ver.outputs.build_number }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Calculate Version
+        id: ver
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            INPUT_VER="$(echo '${{ github.event.inputs.version }}' | xargs)"
+            if [ -n "$INPUT_VER" ]; then
+              if [[ "$INPUT_VER" != v* ]]; then
+                TAG="v${INPUT_VER}"
+              else
+                TAG="$INPUT_VER"
+              fi
+            else
+              MAX_NUM=0
+              for t in $(git tag -l 'v*'); do
+                if [[ "$t" =~ ^v([0-9]+)$ ]]; then
+                  num="${BASH_REMATCH[1]}"
+                  if [ "$num" -gt "$MAX_NUM" ]; then
+                    MAX_NUM="$num"
+                  fi
+                fi
+              done
+              NEXT=$((MAX_NUM + 1))
+              TAG="v${NEXT}"
+            fi
+          fi
+
+          if [[ "$TAG" =~ ^v([0-9]+)$ ]]; then
+            N="${BASH_REMATCH[1]}"
+            BUILD_NAME="${N}.0"
+            # Offset by +2 so v1 starts at build 3 (strictly > existing pubspec 1.0.0+2)
+            BUILD_NUMBER=$((N + 2))
+          else
+            BUILD_NAME="${TAG#v}"
+            TAG_COUNT=$(git tag -l 'v*' | wc -l | xargs)
+            BUILD_NUMBER=$((TAG_COUNT + 10))
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "build_name=${BUILD_NAME}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release: tag=${TAG}, build_name=${BUILD_NAME}, build_number=${BUILD_NUMBER}"
+
+  build-android:
+    name: Build Android APK
+    needs: prepare
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Get Dependencies
+        run: flutter pub get
+
+      - name: Build Android APK
+        run: flutter build apk --release --build-name=${{ needs.prepare.outputs.build_name }} --build-number=${{ needs.prepare.outputs.build_number }}
+
+      - name: Rename APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk "LegaCy-Admin-${{ needs.prepare.outputs.tag }}.apk"
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: LegaCy-Admin-${{ needs.prepare.outputs.tag }}.apk
+          retention-days: 7
+
+  build-ios:
+    name: Build iOS IPA
+    needs: prepare
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Get Dependencies
+        run: flutter pub get
+
+      - name: Build iOS App
+        run: flutter build ios --release --no-codesign --build-name=${{ needs.prepare.outputs.build_name }} --build-number=${{ needs.prepare.outputs.build_number }}
+
+      - name: Create IPA Package
+        run: |
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -r -y "LegaCy-Admin-${{ needs.prepare.outputs.tag }}.ipa" Payload
+          rm -rf Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ipa
+          path: LegaCy-Admin-${{ needs.prepare.outputs.tag }}.ipa
+          retention-days: 7
+
+  release:
+    name: Publish GitHub Release
+    needs: [prepare, build-android, build-ios]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Build Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List Release Assets
+        run: ls -lh release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: LegaCy Admin ${{ needs.prepare.outputs.tag }}
+          make_latest: true
+          generate_release_notes: true
+          body: |
+            ${{ github.event.inputs.notes }}
+
+            ### Downloads
+            - **Android:** `LegaCy-Admin-${{ needs.prepare.outputs.tag }}.apk`
+            - **iOS (Unsigned IPA for Sideloading):** `LegaCy-Admin-${{ needs.prepare.outputs.tag }}.ipa`
+          files: |
+            release-assets/*.apk
+            release-assets/*.ipa
