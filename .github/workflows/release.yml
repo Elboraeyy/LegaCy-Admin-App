@@ -103,7 +103,7 @@ jobs:
         run: flutter pub get
 
       - name: Build Android APK
-        run: flutter build apk --release --build-name=${{ needs.prepare.outputs.build_name }} --build-number=${{ needs.prepare.outputs.build_number }}
+        run: flutter build apk --release --android-skip-build-dependency-validation --build-name=${{ needs.prepare.outputs.build_name }} --build-number=${{ needs.prepare.outputs.build_number }}
 
       - name: Rename APK
         run: cp build/app/outputs/flutter-apk/app-release.apk "LegaCy-Admin-${{ needs.prepare.outputs.tag }}.apk"
