@@ -330,7 +330,7 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
                                       _buildAnimatedTextField(
                                         controller: _emailController,
                                         focusNode: _emailFocus,
-                                        hint: 'admin@legecystore.com',
+                                        hint: 'admin@legacy-eg.com',
                                         keyboardType: TextInputType.emailAddress,
                                         textInputAction: TextInputAction.next,
                                         autofillHints: const [

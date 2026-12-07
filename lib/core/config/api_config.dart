@@ -3,7 +3,7 @@ class ApiConfig {
   ApiConfig._();
 
   // Production URL — the live Vercel deployment
-  static const String baseUrl = 'https://www.legecy.store';
+  static const String baseUrl = 'https://www.legacy-eg.com';
 
   // For local development only (uncomment when needed):
   // static const String baseUrl = 'http://192.168.1.6:8080';

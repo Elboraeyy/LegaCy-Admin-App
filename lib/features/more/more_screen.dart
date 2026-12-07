@@ -541,11 +541,11 @@ class _MoreScreenState extends State<MoreScreen> {
                     ),
                     _MenuItem(
                       title: 'Web Dashboard',
-                      subtitle: 'Open legecy.store/admin',
+                      subtitle: 'Open legacy-eg.com/admin',
                       icon: LucideIcons.globe,
                       color: AppColors.primaryDark,
                       onTap: () async {
-                        final uri = Uri.parse('https://www.legecy.store/admin');
+                        final uri = Uri.parse('https://www.legacy-eg.com/admin');
                         if (await canLaunchUrl(uri)) {
                           await launchUrl(
                             uri,
