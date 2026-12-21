@@ -127,7 +127,7 @@ class _CreateManualOrderScreenState extends State<CreateManualOrderScreen> {
         order['shippingNotes'] ?? order['customerNotes'] ?? order['orderNotes'],
       );
       if (order['createdAt'] != null) {
-        _selectedOrderDate = DateTime.tryParse(order['createdAt']) ?? DateTime.now();
+        _selectedOrderDate = DateTime.tryParse(order['createdAt'])?.toLocal() ?? DateTime.now();
       }
     }
   }
@@ -1485,7 +1485,7 @@ class _CreateManualOrderScreenState extends State<CreateManualOrderScreen> {
         'notes': _orderNotesController.text.trim().isEmpty
             ? null
             : _orderNotesController.text.trim(),
-        'createdAt': _selectedOrderDate.toIso8601String(),
+        'createdAt': _selectedOrderDate.toUtc().toIso8601String(),
       };
 
       if (widget.existingOrder != null) {

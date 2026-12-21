@@ -66,10 +66,10 @@ class _OrdersScreenState extends State<OrdersScreen> with SingleTickerProviderSt
         path += '&search=${Uri.encodeComponent(_searchController.text)}';
       }
       if (_startDate != null) {
-        path += '&startDate=${_startDate!.toIso8601String()}';
+        path += '&startDate=${_startDate!.toUtc().toIso8601String()}';
       }
       if (_endDate != null) {
-        path += '&endDate=${_endDate!.toIso8601String()}';
+        path += '&endDate=${_endDate!.toUtc().toIso8601String()}';
       }
       final data = await client.get(path);
       if (mounted) {
