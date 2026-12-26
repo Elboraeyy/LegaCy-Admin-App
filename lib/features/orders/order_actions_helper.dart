@@ -710,11 +710,14 @@ class OrderActionsHelper {
     final shipping = (order['shippingCost'] as num?)?.toDouble() ?? 0.0;
 
     if (status == 'delivered' || status == 'cash_received') {
-      return '''مرحبًا $name ✨
-نتمنى إن طلبك من LegaCy وصلك بأمان وبالشكل اللي كنت متوقعه.
-يسعدنا جدًا نسمع رأيك.
+      return '''مساء الخير يا فندم .
+نتمني ان طلبك من LegaCy وصلك بأمان وبالشكل اللي كنت متوقعه
+يسعدنا جدا نسمع رأيك.
 ولو عندك أي ملاحظة أو استفسار، يشرفنا تواصلك معنا.
-شكرًا لثقتك بنا 💚''';
+شكرًا لثقتك بنا 💚💚''';
+    } else if (status == 'pending') {
+      return '''مساء الخير يا فندم 💚
+تم تاكيد اوردر حضرتك وهيوصلك ان شاءالله ففتره بين يومين ل 5 ايام''';
     } else if (status == 'shipped' || status == 'out_for_delivery') {
       return '''مرحبًا $name ✨
 طلبك رقم #$orderNo من LegaCy خرج للشحن وفي طريقه ليك! 🚚

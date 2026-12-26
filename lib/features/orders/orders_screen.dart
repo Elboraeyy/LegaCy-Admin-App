@@ -1078,14 +1078,14 @@ class _OrdersScreenState extends State<OrdersScreen> with SingleTickerProviderSt
     final status = (order['status'] ?? '').toString().toLowerCase();
 
     if (action == 'whatsapp') {
-      // Check if status is one of the non-pending ones that do NOT require full details
-      if (status != 'pending' && status != 'confirmed' && status != 'processing') {
+      // Only confirmed/processing orders need full order details for the WhatsApp template
+      if (status != 'confirmed' && status != 'processing') {
         // Launch WhatsApp instantly!
         await OrderActionsHelper.shareViaWhatsApp(context, order);
         return;
       }
 
-      // If it is pending, confirmed, or processing, we need full order details
+      // If it is confirmed or processing, we need full order details
       showDialog(
         context: context,
         barrierDismissible: false,
