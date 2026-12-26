@@ -1,0 +1,96 @@
+name: Shorebird OTA Patch
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Target platform(s) to patch'
+        type: choice
+        default: all
+        options:
+          - all
+          - ios
+          - android
+      release_version:
+        description: 'Shorebird release version to patch (e.g. latest or 4.0.0+6)'
+        type: string
+        required: true
+        default: 'latest'
+      track:
+        description: 'Shorebird patch track'
+        type: choice
+        default: stable
+        options:
+          - stable
+          - beta
+          - staging
+
+jobs:
+  patch-android:
+    name: Patch Android (Shorebird)
+    if: ${{ inputs.platform == 'all' || inputs.platform == 'android' }}
+    runs-on: ubuntu-latest
+    env:
+      SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Verify SHOREBIRD_TOKEN Secret
+        shell: bash
+        run: |
+          if [ -z "${SHOREBIRD_TOKEN:-}" ]; then
+            echo "::error::SHOREBIRD_TOKEN is missing. Add it under GitHub Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Shorebird Patch Android
+        run: |
+          shorebird patch android \
+            --release-version="${{ inputs.release_version }}" \
+            --track="${{ inputs.track }}" \
+            --json
+
+  patch-ios:
+    name: Patch iOS (Shorebird)
+    if: ${{ inputs.platform == 'all' || inputs.platform == 'ios' }}
+    runs-on: macos-latest
+    env:
+      SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Verify SHOREBIRD_TOKEN Secret
+        shell: bash
+        run: |
+          if [ -z "${SHOREBIRD_TOKEN:-}" ]; then
+            echo "::error::SHOREBIRD_TOKEN is missing. Add it under GitHub Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Setup Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
+        with:
+          cache: true
+
+      - name: Shorebird Patch iOS
+        run: |
+          shorebird patch ios \
+            --no-codesign \
+            --release-version="${{ inputs.release_version }}" \
+            --track="${{ inputs.track }}" \
+            --json

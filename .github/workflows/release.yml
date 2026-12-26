@@ -26,6 +26,7 @@ jobs:
       tag: ${{ steps.ver.outputs.tag }}
       build_name: ${{ steps.ver.outputs.build_name }}
       build_number: ${{ steps.ver.outputs.build_number }}
+      release_version: ${{ steps.ver.outputs.release_version }}
 
     steps:
       - name: Checkout Code
@@ -64,7 +65,7 @@ jobs:
 
           if [[ "$TAG" =~ ^v([0-9]+)$ ]]; then
             N="${BASH_REMATCH[1]}"
-            BUILD_NAME="${N}.0"
+            BUILD_NAME="${N}.0.0"
             # Offset by +2 so v1 starts at build 3 (strictly > existing pubspec 1.0.0+2)
             BUILD_NUMBER=$((N + 2))
           else
@@ -73,19 +74,31 @@ jobs:
             BUILD_NUMBER=$((TAG_COUNT + 10))
           fi
 
+          RELEASE_VERSION="${BUILD_NAME}+${BUILD_NUMBER}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "build_name=${BUILD_NAME}" >> "$GITHUB_OUTPUT"
           echo "build_number=${BUILD_NUMBER}" >> "$GITHUB_OUTPUT"
-          echo "Resolved release: tag=${TAG}, build_name=${BUILD_NAME}, build_number=${BUILD_NUMBER}"
+          echo "release_version=${RELEASE_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved release: tag=${TAG}, release_version=${RELEASE_VERSION}"
 
   build-android:
-    name: Build Android APK
+    name: Build Android APK (Shorebird)
     needs: prepare
     runs-on: ubuntu-latest
+    env:
+      SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Verify SHOREBIRD_TOKEN Secret
+        shell: bash
+        run: |
+          if [ -z "${SHOREBIRD_TOKEN:-}" ]; then
+            echo "::error::SHOREBIRD_TOKEN is missing. Add it under GitHub Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -93,18 +106,19 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - name: Setup Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
         with:
-          flutter-version: '3.47.9'
-          channel: 'stable'
           cache: true
 
-      - name: Get Dependencies
-        run: flutter pub get
-
-      - name: Build Android APK
-        run: flutter build apk --release --build-name=${{ needs.prepare.outputs.build_name }} --build-number=${{ needs.prepare.outputs.build_number }}
+      - name: Shorebird Release Android APK
+        run: |
+          shorebird release android \
+            --artifact=apk \
+            --flutter-version=3.47.9 \
+            --build-name="${{ needs.prepare.outputs.build_name }}" \
+            --build-number="${{ needs.prepare.outputs.build_number }}" \
+            --json
 
       - name: Rename APK
         run: cp build/app/outputs/flutter-apk/app-release.apk "LegaCy-Admin-${{ needs.prepare.outputs.tag }}.apk"
@@ -117,31 +131,54 @@ jobs:
           retention-days: 7
 
   build-ios:
-    name: Build iOS IPA
+    name: Build iOS IPA (Shorebird)
     needs: prepare
     runs-on: macos-latest
+    env:
+      SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
 
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Setup Flutter
-        uses: subosito/flutter-action@v2
+      - name: Verify SHOREBIRD_TOKEN Secret
+        shell: bash
+        run: |
+          if [ -z "${SHOREBIRD_TOKEN:-}" ]; then
+            echo "::error::SHOREBIRD_TOKEN is missing. Add it under GitHub Repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Setup Shorebird
+        uses: shorebirdtech/setup-shorebird@v1
         with:
-          flutter-version: '3.47.9'
-          channel: 'stable'
           cache: true
 
-      - name: Get Dependencies
-        run: flutter pub get
-
-      - name: Build iOS App
-        run: flutter build ios --release --no-codesign --build-name=${{ needs.prepare.outputs.build_name }} --build-number=${{ needs.prepare.outputs.build_number }}
+      - name: Shorebird Release iOS (No Codesign)
+        run: |
+          shorebird release ios \
+            --no-codesign \
+            --flutter-version=3.47.9 \
+            --build-name="${{ needs.prepare.outputs.build_name }}" \
+            --build-number="${{ needs.prepare.outputs.build_number }}" \
+            --json
 
       - name: Create IPA Package
+        shell: bash
         run: |
+          if [ -d "build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app" ]; then
+            APP_PATH="build/ios/archive/Runner.xcarchive/Products/Applications/Runner.app"
+          elif [ -d "build/ios/iphoneos/Runner.app" ]; then
+            APP_PATH="build/ios/iphoneos/Runner.app"
+          else
+            echo "::error::Runner.app not found in expected build directories."
+            ls -la build/ios || true
+            ls -la build/ios/archive || true
+            exit 1
+          fi
+          echo "Packaging IPA from: ${APP_PATH}"
           mkdir -p Payload
-          cp -r build/ios/iphoneos/Runner.app Payload/
+          cp -r "${APP_PATH}" Payload/
           zip -r -y "LegaCy-Admin-${{ needs.prepare.outputs.tag }}.ipa" Payload
           rm -rf Payload
 
@@ -177,6 +214,10 @@ jobs:
           generate_release_notes: true
           body: |
             ${{ github.event.inputs.notes }}
+
+            ### Shorebird Release
+            - **Release Version:** `${{ needs.prepare.outputs.release_version }}`
+            - Both Android APK and iOS IPA are **Shorebird OTA-enabled**.
 
             ### Downloads
             - **Android:** `LegaCy-Admin-${{ needs.prepare.outputs.tag }}.apk`
