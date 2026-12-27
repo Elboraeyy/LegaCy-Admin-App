@@ -2658,7 +2658,7 @@ class _AutoFillMessageSheetState extends State<_AutoFillMessageSheet> {
                 ),
                 TextButton.icon(
                   onPressed: _pasteFromClipboard,
-                  icon: const Icon(LucideIcons.copy, size: 14),
+                  icon: const Icon(LucideIcons.clipboardList, size: 14),
                   label: Text(
                     'Paste',
                     style: GoogleFonts.inter(

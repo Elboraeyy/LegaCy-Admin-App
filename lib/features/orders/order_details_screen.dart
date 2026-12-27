@@ -1037,8 +1037,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
-                      LucideIcons.copy,
+                    const _CopyGlyph(
                       size: 13,
                       color: AppColors.primaryDark,
                     ),
@@ -2374,4 +2373,60 @@ Thanks for shopping with us! 💚''';
     final ByteData? byteData = await whiteBgImage.toByteData(format: ui.ImageByteFormat.png);
     return byteData!.buffer.asUint8List();
   }
+}
+
+/// Vector copy glyph drawn without adding new icon-font codepoints,
+/// keeping tree-shaken font assets identical for Shorebird OTA patches.
+class _CopyGlyph extends StatelessWidget {
+  final double size;
+  final Color color;
+
+  const _CopyGlyph({required this.size, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _CopyGlyphPainter(color: color),
+    );
+  }
+}
+
+class _CopyGlyphPainter extends CustomPainter {
+  final Color color;
+
+  const _CopyGlyphPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final s = size.width;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = (s * 0.12).clamp(1.1, 1.8)
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final radius = Radius.circular(s * 0.14);
+    final frontRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(s * 0.34, s * 0.34, s * 0.56, s * 0.56),
+      radius,
+    );
+    canvas.drawRRect(frontRect, paint);
+
+    final backPath = Path()
+      ..moveTo(s * 0.24, s * 0.66)
+      ..lineTo(s * 0.16, s * 0.66)
+      ..quadraticBezierTo(s * 0.08, s * 0.66, s * 0.08, s * 0.58)
+      ..lineTo(s * 0.08, s * 0.16)
+      ..quadraticBezierTo(s * 0.08, s * 0.08, s * 0.16, s * 0.08)
+      ..lineTo(s * 0.58, s * 0.08)
+      ..quadraticBezierTo(s * 0.66, s * 0.08, s * 0.66, s * 0.16)
+      ..lineTo(s * 0.66, s * 0.24);
+    canvas.drawPath(backPath, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CopyGlyphPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
