@@ -437,6 +437,23 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
 
   Widget _buildCustomerCard() {
     final notesText = _customerNotesText();
+    final phoneValue = (_order!['phone']?.toString().isNotEmpty == true)
+        ? _order!['phone'].toString()
+        : (_order!['shippingPhone']?.toString().isNotEmpty == true)
+        ? _order!['shippingPhone'].toString()
+        : (_order!['customerPhone']?.toString().isNotEmpty == true)
+        ? _order!['customerPhone'].toString()
+        : (_order!['phoneNumber']?.toString().isNotEmpty == true)
+        ? _order!['phoneNumber'].toString()
+        : (_order!['customer']?['phone']?.toString().isNotEmpty == true)
+        ? _order!['customer']['phone'].toString()
+        : '-';
+    final altPhoneValue =
+        (_order!['alternativePhone'] ??
+                _order!['altPhone'] ??
+                _order!['customer']?['alternativePhone'])
+            ?.toString()
+            .trim();
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -479,31 +496,15 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
           _infoRow(
             LucideIcons.phone,
             'Phone',
-            (_order!['phone']?.toString().isNotEmpty == true)
-                ? _order!['phone']
-                : (_order!['shippingPhone']?.toString().isNotEmpty == true)
-                ? _order!['shippingPhone']
-                : (_order!['customerPhone']?.toString().isNotEmpty == true)
-                ? _order!['customerPhone']
-                : (_order!['phoneNumber']?.toString().isNotEmpty == true)
-                ? _order!['phoneNumber']
-                : (_order!['customer']?['phone']?.toString().isNotEmpty == true)
-                ? _order!['customer']['phone']
-                : '-',
+            phoneValue,
+            copyable: true,
           ),
-          if ((_order!['alternativePhone'] ??
-                      _order!['customer']?['alternativePhone']) !=
-                  null &&
-              (_order!['alternativePhone'] ??
-                      _order!['customer']?['alternativePhone'])
-                  .toString()
-                  .trim()
-                  .isNotEmpty)
+          if (altPhoneValue != null && altPhoneValue.isNotEmpty)
             _infoRow(
               LucideIcons.phoneCall,
               'Alt. Phone',
-              _order!['alternativePhone'] ??
-                  _order!['customer']['alternativePhone'],
+              altPhoneValue,
+              copyable: true,
             ),
           if ((_order!['email'] ?? _order!['customer']?['email']) != null &&
               (_order!['email'] ?? _order!['customer']?['email'])
@@ -972,9 +973,19 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     );
   }
 
-  Widget _infoRow(IconData icon, String label, String value, {VoidCallback? onTap}) {
+  Widget _infoRow(
+    IconData icon,
+    String label,
+    String value, {
+    VoidCallback? onTap,
+    bool copyable = false,
+  }) {
+    final canCopy =
+        copyable && value.trim().isNotEmpty && value.trim() != '-';
+
     Widget content = Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment:
+          canCopy ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       children: [
         Icon(icon, size: 14, color: AppColors.textMuted),
         const SizedBox(width: 12),
@@ -1002,6 +1013,50 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             ],
           ),
         ),
+        if (canCopy) ...[
+          const SizedBox(width: 8),
+          Material(
+            color: AppColors.background,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              onTap: () {
+                final text = value.trim();
+                HapticFeedback.lightImpact();
+                Clipboard.setData(ClipboardData(text: text));
+                ScaffoldMessenger.of(context).showAppToast(
+                  AppToast.success('$label copied: $text'),
+                );
+              },
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.cardBorder),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      LucideIcons.copy,
+                      size: 13,
+                      color: AppColors.primaryDark,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Copy',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
         if (onTap != null) ...[
           const SizedBox(width: 8),
           const Icon(LucideIcons.calendar, size: 16, color: AppColors.primaryDark),

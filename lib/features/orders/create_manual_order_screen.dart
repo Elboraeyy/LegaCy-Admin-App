@@ -9,6 +9,7 @@ import 'package:admin_app/core/theme/app_theme.dart';
 import 'package:admin_app/core/network/api_client.dart';
 import 'package:admin_app/features/auth/auth_provider.dart';
 import 'package:admin_app/core/constants/egypt_locations.dart';
+import 'package:admin_app/features/orders/customer_message_parser.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 class CreateManualOrderScreen extends StatefulWidget {
@@ -20,7 +21,11 @@ class CreateManualOrderScreen extends StatefulWidget {
       _CreateManualOrderScreenState();
 }
 
-class _CreateManualOrderScreenState extends State<CreateManualOrderScreen> {
+class _CreateManualOrderScreenState extends State<CreateManualOrderScreen>
+    with WidgetsBindingObserver {
+  ParsedCustomerMessage? _detectedClipboardData;
+  String? _lastHandledClipboardText;
+
   void _onTextChanged() {
     setState(() {});
   }
@@ -28,10 +33,15 @@ class _CreateManualOrderScreenState extends State<CreateManualOrderScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _nameController.addListener(_onTextChanged);
     _phoneController.addListener(_onTextChanged);
     _addressController.addListener(_onTextChanged);
-    if (widget.existingOrder != null) {
+    if (widget.existingOrder == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _checkClipboardForAutoFill();
+      });
+    } else {
       final order = widget.existingOrder!;
       _nameController.text =
           order['displayName'] ?? order['customer']?['name'] ?? '';
@@ -166,7 +176,126 @@ class _CreateManualOrderScreenState extends State<CreateManualOrderScreen> {
   bool _isSubmitting = false;
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed &&
+        widget.existingOrder == null &&
+        _currentStep == 0) {
+      _checkClipboardForAutoFill();
+    }
+  }
+
+  Future<void> _checkClipboardForAutoFill({bool force = false}) async {
+    try {
+      final clip = await Clipboard.getData(Clipboard.kTextPlain);
+      final raw = clip?.text?.trim() ?? '';
+      if (!mounted || raw.isEmpty) return;
+      if (!force && raw == _lastHandledClipboardText) return;
+
+      final parsed = CustomerMessageParser.parse(raw);
+      if (!force && !parsed.isLikelyCustomerMessage) return;
+      if (!parsed.hasAnyData) {
+        if (force && mounted) {
+          ScaffoldMessenger.of(context).showAppToast(
+            AppToast.info('No customer details found in clipboard'),
+          );
+        }
+        return;
+      }
+
+      if (mounted) {
+        setState(() {
+          _detectedClipboardData = parsed;
+        });
+      }
+    } catch (_) {
+      // Ignore clipboard access errors silently on auto-check.
+    }
+  }
+
+  void _applyParsedCustomer(ParsedCustomerMessage data) {
+    HapticFeedback.mediumImpact();
+    final filledLabels = <String>[];
+
+    setState(() {
+      _isExistingCustomer = false;
+      _selectedCustomerId = null;
+
+      if (data.name != null && data.name!.isNotEmpty) {
+        _nameController.text = data.name!;
+        filledLabels.add('Name');
+      }
+      if (data.phone != null && data.phone!.isNotEmpty) {
+        _phoneController.text = data.phone!;
+        filledLabels.add('Phone');
+      }
+      if (data.alternativePhone != null && data.alternativePhone!.isNotEmpty) {
+        _alternativePhoneController.text = data.alternativePhone!;
+        filledLabels.add('Alt Phone');
+      }
+      if (data.email != null && data.email!.isNotEmpty) {
+        _emailController.text = data.email!;
+        filledLabels.add('Email');
+      }
+
+      if (data.governorate != null &&
+          egyptLocations.any((g) => g.en == data.governorate)) {
+        _selectedGovernorate = data.governorate;
+        filledLabels.add('Governorate');
+
+        final govObj = egyptLocations.firstWhere(
+          (g) => g.en == data.governorate,
+        );
+        if (data.city != null && govObj.cities.any((c) => c.en == data.city)) {
+          _selectedCity = data.city;
+          filledLabels.add('City');
+        } else {
+          _selectedCity = null;
+        }
+      }
+
+      if (data.address != null && data.address!.isNotEmpty) {
+        _addressController.text = data.address!;
+        filledLabels.add('Address');
+      }
+      if (data.notes != null && data.notes!.isNotEmpty) {
+        _orderNotesController.text = data.notes!;
+        filledLabels.add('Notes');
+      }
+
+      _lastHandledClipboardText = data.rawText.trim();
+      _detectedClipboardData = null;
+    });
+
+    if (_selectedGovernorate != null) {
+      _updateShippingCost();
+    }
+
+    if (filledLabels.isNotEmpty) {
+      ScaffoldMessenger.of(context).showAppToast(
+        AppToast.success('Auto-filled: ${filledLabels.join(', ')}'),
+      );
+    }
+  }
+
+  void _showPasteAutoFillSheet({String? initialText}) {
+    HapticFeedback.lightImpact();
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) => _AutoFillMessageSheet(
+        initialText: initialText,
+        onApply: (parsed) {
+          Navigator.pop(context);
+          _applyParsedCustomer(parsed);
+        },
+      ),
+    );
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _nameController.removeListener(_onTextChanged);
     _phoneController.removeListener(_onTextChanged);
     _addressController.removeListener(_onTextChanged);
@@ -508,8 +637,16 @@ class _CreateManualOrderScreenState extends State<CreateManualOrderScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (widget.existingOrder == null) ...[
-            Center(
-              child: _sectionTitle('Customer Details'),
+            if (_detectedClipboardData != null) ...[
+              _buildAutoFillBanner(_detectedClipboardData!),
+              const SizedBox(height: 16),
+            ],
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                _sectionTitle('Customer Details'),
+                _pasteAutoFillButton(),
+              ],
             ),
             const SizedBox(height: 16),
           ],
@@ -571,6 +708,194 @@ class _CreateManualOrderScreenState extends State<CreateManualOrderScreen> {
             'Detailed Address',
             LucideIcons.mapPin,
             maxLines: 3,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pasteAutoFillButton() {
+    return Material(
+      color: AppColors.accent.withValues(alpha: 0.14),
+      borderRadius: BorderRadius.circular(20),
+      child: InkWell(
+        onTap: _showPasteAutoFillSheet,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: AppColors.accent.withValues(alpha: 0.45),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                LucideIcons.sparkles,
+                size: 14,
+                color: AppColors.primaryDark,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                'Auto-Fill',
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.primaryDark,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAutoFillBanner(ParsedCustomerMessage data) {
+    final preview = data.previewItems;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.accent, width: 1.4),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primaryDark.withValues(alpha: 0.08),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(7),
+                decoration: BoxDecoration(
+                  color: AppColors.accent.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: const Icon(
+                  LucideIcons.sparkles,
+                  size: 16,
+                  color: AppColors.primaryDark,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Customer details detected',
+                      style: GoogleFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
+                    Text(
+                      'From clipboard • ${data.filledCount} fields ready',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: () {
+                  setState(() {
+                    _lastHandledClipboardText = data.rawText.trim();
+                    _detectedClipboardData = null;
+                  });
+                },
+                icon: const Icon(
+                  LucideIcons.x,
+                  size: 16,
+                  color: AppColors.textMuted,
+                ),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              ),
+            ],
+          ),
+          if (preview.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: AppColors.background,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                preview.join(' • '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.inter(
+                  fontSize: 12,
+                  color: AppColors.textSecondary,
+                  height: 1.35,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: () => _applyParsedCustomer(data),
+                  icon: const Icon(LucideIcons.check, size: 15),
+                  label: Text(
+                    'Auto-Fill Now',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primaryDark,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: () =>
+                    _showPasteAutoFillSheet(initialText: data.rawText),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primaryDark,
+                  side: const BorderSide(color: AppColors.cardBorder),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 11,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  'Edit',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -2191,6 +2516,261 @@ class _ProductDetailSheetState extends State<_ProductDetailSheet> {
           ),
           const SizedBox(height: 16),
         ],
+      ),
+    );
+  }
+}
+
+class _AutoFillMessageSheet extends StatefulWidget {
+  final String? initialText;
+  final ValueChanged<ParsedCustomerMessage> onApply;
+
+  const _AutoFillMessageSheet({
+    this.initialText,
+    required this.onApply,
+  });
+
+  @override
+  State<_AutoFillMessageSheet> createState() => _AutoFillMessageSheetState();
+}
+
+class _AutoFillMessageSheetState extends State<_AutoFillMessageSheet> {
+  final _controller = TextEditingController();
+  ParsedCustomerMessage? _preview;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_reparse);
+    if (widget.initialText != null && widget.initialText!.trim().isNotEmpty) {
+      _controller.text = widget.initialText!;
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _pasteFromClipboard());
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_reparse);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _reparse() {
+    final text = _controller.text.trim();
+    setState(() {
+      _preview = text.isEmpty ? null : CustomerMessageParser.parse(text);
+    });
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim() ?? '';
+      if (!mounted) return;
+      if (text.isNotEmpty) {
+        _controller.text = text;
+        _controller.selection = TextSelection.fromPosition(
+          TextPosition(offset: _controller.text.length),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Widget _previewRow(String label, String? value) {
+    if (value == null || value.trim().isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 82,
+            child: Text(
+              label,
+              style: GoogleFonts.inter(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = _preview;
+    final hasData = preview != null && preview.hasAnyData;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + bottomInset),
+      decoration: const BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.divider,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Icon(
+                  LucideIcons.sparkles,
+                  size: 18,
+                  color: AppColors.primaryDark,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Smart Auto-Fill',
+                    style: GoogleFonts.playfairDisplay(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primaryDark,
+                    ),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _pasteFromClipboard,
+                  icon: const Icon(LucideIcons.copy, size: 14),
+                  label: Text(
+                    'Paste',
+                    style: GoogleFonts.inter(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.primaryDark,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Paste the customer message and every detail will be placed in its field automatically.',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _controller,
+              maxLines: 5,
+              minLines: 4,
+              style: GoogleFonts.inter(fontSize: 13),
+              decoration: InputDecoration(
+                hintText:
+                    'مثال:\nالاسم: أحمد محمد\nالرقم: 01012345678\nالعنوان: 15 شارع عباس العقاد، مدينة نصر، القاهرة',
+                filled: true,
+                fillColor: AppColors.background,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: AppColors.cardBorder),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(color: AppColors.cardBorder),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: AppColors.primaryDark,
+                    width: 1.4,
+                  ),
+                ),
+              ),
+            ),
+            if (hasData) ...[
+              const SizedBox(height: 14),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: AppColors.accent.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Detected (${preview.filledCount} fields)',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _previewRow('Name', preview.name),
+                    _previewRow('Phone', preview.phone),
+                    _previewRow('Alt Phone', preview.alternativePhone),
+                    _previewRow('Email', preview.email),
+                    _previewRow('Governorate', preview.governorate),
+                    _previewRow('City', preview.city),
+                    _previewRow('Address', preview.address),
+                    _previewRow('Notes', preview.notes),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: hasData ? () => widget.onApply(preview) : null,
+                icon: const Icon(LucideIcons.check, size: 16),
+                label: Text(
+                  hasData ? 'Auto-Fill Fields' : 'Paste a message first',
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primaryDark,
+                  foregroundColor: Colors.white,
+                  disabledBackgroundColor: AppColors.divider,
+                  disabledForegroundColor: AppColors.textMuted,
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
