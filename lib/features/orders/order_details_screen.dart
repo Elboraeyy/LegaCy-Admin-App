@@ -498,6 +498,9 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
             'Phone',
             phoneValue,
             copyable: true,
+            onValueTap: phoneValue.trim().isNotEmpty && phoneValue.trim() != '-'
+                ? () => _showPhoneActions(phoneValue)
+                : null,
           ),
           if (altPhoneValue != null && altPhoneValue.isNotEmpty)
             _infoRow(
@@ -505,6 +508,7 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
               'Alt. Phone',
               altPhoneValue,
               copyable: true,
+              onValueTap: () => _showPhoneActions(altPhoneValue),
             ),
           if ((_order!['email'] ?? _order!['customer']?['email']) != null &&
               (_order!['email'] ?? _order!['customer']?['email'])
@@ -973,15 +977,254 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
     );
   }
 
+  void _showPhoneActions(String rawPhone) {
+    final displayPhone = rawPhone.trim();
+    if (displayPhone.isEmpty || displayPhone == '-') return;
+
+    final dialPhone = displayPhone.replaceAll(RegExp(r'[^\d+]'), '');
+    var waPhone = displayPhone.replaceAll(RegExp(r'\D'), '');
+    if (waPhone.startsWith('00')) {
+      waPhone = waPhone.substring(2);
+    } else if (waPhone.startsWith('0')) {
+      waPhone = '2$waPhone';
+    } else if (waPhone.length == 10 && RegExp(r'^1[0125]').hasMatch(waPhone)) {
+      waPhone = '20$waPhone';
+    }
+
+    HapticFeedback.selectionClick();
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => Container(
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          16,
+          20,
+          20 + MediaQuery.paddingOf(sheetContext).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.divider,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              displayPhone,
+              style: GoogleFonts.inter(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: AppColors.primaryDark,
+                letterSpacing: 0.4,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Choose an action',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: AppColors.textMuted,
+              ),
+            ),
+            const SizedBox(height: 18),
+            _phoneActionTile(
+              icon: const Icon(
+                LucideIcons.phone,
+                size: 18,
+                color: AppColors.primaryDark,
+              ),
+              bgColor: AppColors.primaryDark.withValues(alpha: 0.08),
+              title: 'Call',
+              subtitle: 'Dial $displayPhone',
+              onTap: () async {
+                Navigator.pop(sheetContext);
+                await launchUrl(
+                  Uri(scheme: 'tel', path: dialPhone),
+                  mode: LaunchMode.externalApplication,
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            _phoneActionTile(
+              icon: const Icon(
+                LucideIcons.messageCircle,
+                size: 18,
+                color: Color(0xFF15803D),
+              ),
+              bgColor: const Color(0xFF25D366).withValues(alpha: 0.14),
+              title: 'WhatsApp',
+              subtitle: 'Open chat on WhatsApp',
+              onTap: () async {
+                Navigator.pop(sheetContext);
+                final url = 'https://wa.me/$waPhone';
+                if (Platform.isAndroid) {
+                  try {
+                    final intent = AndroidIntent(
+                      action: 'action_view',
+                      data: url,
+                      package: 'com.whatsapp.w4b',
+                    );
+                    await intent.launch();
+                    return;
+                  } catch (_) {}
+                }
+                _launchWhatsAppFallback(url);
+              },
+            ),
+            const SizedBox(height: 10),
+            _phoneActionTile(
+              icon: const Icon(
+                LucideIcons.messageSquare,
+                size: 18,
+                color: Color(0xFF1D4ED8),
+              ),
+              bgColor: const Color(0xFF3B82F6).withValues(alpha: 0.12),
+              title: 'Message (SMS)',
+              subtitle: 'Send a text message',
+              onTap: () async {
+                Navigator.pop(sheetContext);
+                await launchUrl(
+                  Uri(scheme: 'sms', path: dialPhone),
+                  mode: LaunchMode.externalApplication,
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            _phoneActionTile(
+              icon: const _CopyGlyph(
+                size: 18,
+                color: AppColors.primaryDark,
+              ),
+              bgColor: AppColors.background,
+              title: 'Copy Number',
+              subtitle: 'Copy to clipboard',
+              onTap: () {
+                Navigator.pop(sheetContext);
+                HapticFeedback.lightImpact();
+                Clipboard.setData(ClipboardData(text: displayPhone));
+                ScaffoldMessenger.of(context).showAppToast(
+                  AppToast.success('Phone copied: $displayPhone'),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _phoneActionTile({
+    required Widget icon,
+    required Color bgColor,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+  }) {
+    return Material(
+      color: AppColors.background,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.cardBorder),
+          ),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: bgColor,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: icon,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: GoogleFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryDark,
+                      ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                LucideIcons.chevronRight,
+                size: 16,
+                color: AppColors.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _infoRow(
     IconData icon,
     String label,
     String value, {
     VoidCallback? onTap,
+    VoidCallback? onValueTap,
     bool copyable = false,
   }) {
     final canCopy =
         copyable && value.trim().isNotEmpty && value.trim() != '-';
+
+    Widget valueColumn = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 10,
+            color: AppColors.textMuted,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: GoogleFonts.inter(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: onValueTap != null
+                ? AppColors.primaryDark
+                : AppColors.textPrimary,
+            decoration: onValueTap != null ? TextDecoration.underline : null,
+            decorationColor: onValueTap != null
+                ? AppColors.primaryDark.withValues(alpha: 0.45)
+                : null,
+          ),
+        ),
+      ],
+    );
 
     Widget content = Row(
       crossAxisAlignment:
@@ -990,28 +1233,16 @@ class _OrderDetailsScreenState extends State<OrderDetailsScreen> {
         Icon(icon, size: 14, color: AppColors.textMuted),
         const SizedBox(width: 12),
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                style: GoogleFonts.inter(
-                  fontSize: 10,
-                  color: AppColors.textMuted,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                value,
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textPrimary,
-                ),
-              ),
-            ],
-          ),
+          child: onValueTap != null
+              ? InkWell(
+                  onTap: onValueTap,
+                  borderRadius: BorderRadius.circular(8),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: valueColumn,
+                  ),
+                )
+              : valueColumn,
         ),
         if (canCopy) ...[
           const SizedBox(width: 8),
