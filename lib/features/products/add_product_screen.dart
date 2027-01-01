@@ -44,6 +44,11 @@ class _AddProductScreenState extends State<AddProductScreen> {
   final _lowStockThresholdCtrl = TextEditingController(text: '1');
 
   // Specs
+  String _productType = 'watch';
+  bool _hasExplicitProductType = false;
+  final _walletColorCtrl = TextEditingController();
+  final _walletMaterialCtrl = TextEditingController();
+  final _walletDimensionsCtrl = TextEditingController();
   final _dialSizeCtrl = TextEditingController();
   final _dialColorCtrl = TextEditingController();
   final _caseColorCtrl = TextEditingController();
@@ -164,6 +169,22 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
     final s = p['specs'];
     if (s is Map) {
+      final explicitType = s['productType']?.toString();
+      if (explicitType == 'wallet' || explicitType == 'watch') {
+        _productType = explicitType!;
+        _hasExplicitProductType = true;
+      } else if (s['dimensions'] != null ||
+          s['color'] != null ||
+          _isWalletCategoryMap(p['categoryRel'] is Map ? p['categoryRel'] as Map : null)) {
+        _productType = 'wallet';
+        _hasExplicitProductType = false;
+      } else {
+        _productType = 'watch';
+        _hasExplicitProductType = false;
+      }
+      _walletColorCtrl.text = s['color']?.toString() ?? '';
+      _walletMaterialCtrl.text = s['material']?.toString() ?? '';
+      _walletDimensionsCtrl.text = s['dimensions']?.toString() ?? '';
       _dialSizeCtrl.text = s['dialSize']?.toString() ?? '';
       _dialColorCtrl.text = s['dialColor']?.toString() ?? '';
       _caseColorCtrl.text = s['caseColor']?.toString() ?? '';
@@ -237,6 +258,9 @@ class _AddProductScreenState extends State<AddProductScreen> {
       _metaTitleCtrl,
       _metaDescCtrl,
       _lowStockThresholdCtrl,
+      _walletColorCtrl,
+      _walletMaterialCtrl,
+      _walletDimensionsCtrl,
       _dialSizeCtrl,
       _dialColorCtrl,
       _caseColorCtrl,
@@ -274,6 +298,15 @@ class _AddProductScreenState extends State<AddProductScreen> {
           if (!_containsOption(brands, _brandId)) _brandId = null;
           if (!_containsOption(mats, _matId)) _matId = null;
           if (!_containsOption(supps, _suppId)) _suppId = null;
+          if (!_hasExplicitProductType && _catId != null) {
+            final matched = cats.firstWhere(
+              (c) => c is Map && c['id']?.toString() == _catId,
+              orElse: () => null,
+            );
+            if (matched is Map) {
+              _productType = _isWalletCategoryMap(matched) ? 'wallet' : 'watch';
+            }
+          }
           _optionsError = null;
           _loadingOpts = false;
         });
@@ -286,6 +319,51 @@ class _AddProductScreenState extends State<AddProductScreen> {
         });
       }
     }
+  }
+
+  bool _isWalletCategoryMap(Map? cat) {
+    if (cat == null) return false;
+    final parent = cat['parent'] is Map ? cat['parent'] as Map : null;
+    final slugs = [
+      cat['slug']?.toString().toLowerCase() ?? '',
+      parent?['slug']?.toString().toLowerCase() ?? '',
+    ];
+    const slugKeywords = [
+      'wallet',
+      'cardholder',
+      'card-holder',
+      'bifold',
+      'bi-fold',
+      'slim-wallet',
+      'karata',
+      'mahfaza',
+    ];
+    for (final s in slugs) {
+      if (slugKeywords.any((kw) => s.contains(kw))) return true;
+    }
+    final texts = [
+      cat['name']?.toString() ?? '',
+      cat['nameAr']?.toString() ?? '',
+      parent?['name']?.toString() ?? '',
+    ];
+    final nameRegex = RegExp(
+      r'\b(wallet|wallets|cardholder|card\s*holder|bifold|bi-fold)\b',
+      caseSensitive: false,
+    );
+    const arKeywords = [
+      'محفظ',
+      'محافظ',
+      'كراته',
+      'كراتة',
+      'حامل كروت',
+      'كارد هولدر',
+    ];
+    for (final t in texts) {
+      if (nameRegex.hasMatch(t) || arKeywords.any((kw) => t.contains(kw))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   bool _containsOption(List<dynamic> items, String? id) {
@@ -371,22 +449,30 @@ class _AddProductScreenState extends State<AddProductScreen> {
         _imageUrl = url;
       }
 
-      final specs = <String, String>{};
+      final specs = <String, String>{
+        'productType': _productType,
+      };
       void addSpec(String k, TextEditingController c) {
         if (c.text.trim().isNotEmpty) specs[k] = c.text.trim();
       }
 
-      addSpec('dialSize', _dialSizeCtrl);
-      addSpec('dialColor', _dialColorCtrl);
-      addSpec('caseColor', _caseColorCtrl);
-      addSpec('case', _caseCtrl);
-      addSpec('strapMaterial', _strapMatCtrl);
-      addSpec('strapColor', _strapColCtrl);
-      addSpec('strapWidth', _strapWidthCtrl);
-      addSpec('movement', _movementCtrl);
-      addSpec('glass', _glassCtrl);
-      addSpec('waterResistance', _waterCtrl);
-      addSpec('hourMarkers', _hourMarkersCtrl);
+      if (_productType == 'wallet') {
+        addSpec('color', _walletColorCtrl);
+        addSpec('material', _walletMaterialCtrl);
+        addSpec('dimensions', _walletDimensionsCtrl);
+      } else {
+        addSpec('dialSize', _dialSizeCtrl);
+        addSpec('dialColor', _dialColorCtrl);
+        addSpec('caseColor', _caseColorCtrl);
+        addSpec('case', _caseCtrl);
+        addSpec('strapMaterial', _strapMatCtrl);
+        addSpec('strapColor', _strapColCtrl);
+        addSpec('strapWidth', _strapWidthCtrl);
+        addSpec('movement', _movementCtrl);
+        addSpec('glass', _glassCtrl);
+        addSpec('waterResistance', _waterCtrl);
+        addSpec('hourMarkers', _hourMarkersCtrl);
+      }
       addSpec('supplierPrice', _supplierPriceCtrl);
       addSpec('additionalCosts', _costCtrl);
       addSpec('lowStockThreshold', _lowStockThresholdCtrl);
@@ -653,7 +739,19 @@ class _AddProductScreenState extends State<AddProductScreen> {
                   LucideIcons.grid,
                   _cats,
                   _catId,
-                  (v) => setState(() => _catId = v),
+                  (v) => setState(() {
+                    _catId = v;
+                    if (v != null) {
+                      final matched = _cats.firstWhere(
+                        (c) => c is Map && c['id']?.toString() == v,
+                        orElse: () => null,
+                      );
+                      if (matched is Map) {
+                        _productType =
+                            _isWalletCategoryMap(matched) ? 'wallet' : 'watch';
+                      }
+                    }
+                  }),
                 ),
               ),
               const SizedBox(width: 12),
@@ -1170,48 +1268,139 @@ class _AddProductScreenState extends State<AddProductScreen> {
 
         const SizedBox(height: 24),
         _buildSectionTitle('Specifications', LucideIcons.list),
-        Row(
-          children: [
-            Expanded(child: _field('Dial Size', _dialSizeCtrl)),
-            const SizedBox(width: 12),
-            Expanded(child: _field('Dial Color', _dialColorCtrl)),
-          ],
+        Container(
+          margin: const EdgeInsets.only(bottom: 16),
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: AppColors.primaryDark.withValues(alpha: 0.14),
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => setState(() {
+                    _productType = 'watch';
+                    _hasExplicitProductType = true;
+                  }),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: _productType == 'watch'
+                          ? AppColors.primaryDark
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Center(
+                      child: Text(
+                        'Watch',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _productType == 'watch'
+                              ? AppColors.accent
+                              : AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => setState(() {
+                    _productType = 'wallet';
+                    _hasExplicitProductType = true;
+                  }),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 180),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: _productType == 'wallet'
+                          ? AppColors.primaryDark
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                    child: Center(
+                      child: Text(
+                        'Wallet',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: _productType == 'wallet'
+                              ? AppColors.accent
+                              : AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-        Row(
-          children: [
-            Expanded(child: _field('Case Material', _caseCtrl)),
-            const SizedBox(width: 12),
-            Expanded(child: _field('Case Color', _caseColorCtrl)),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(child: _field('Strap Mat.', _strapMatCtrl)),
-            const SizedBox(width: 12),
-            Expanded(child: _field('Strap Color', _strapColCtrl)),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(child: _field('Strap Width', _strapWidthCtrl)),
-            const SizedBox(width: 12),
-            Expanded(child: _field('Movement', _movementCtrl)),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(child: _field('Glass', _glassCtrl)),
-            const SizedBox(width: 12),
-            Expanded(child: _field('Water Res.', _waterCtrl)),
-          ],
-        ),
-        Row(
-          children: [
-            Expanded(child: _field('Hour Markers', _hourMarkersCtrl)),
-            const SizedBox(width: 12),
-            const Expanded(child: SizedBox()),
-          ],
-        ),
+        if (_productType == 'wallet') ...[
+          _field('Color', _walletColorCtrl),
+          _field('Material Detail', _walletMaterialCtrl),
+          _field('Dimensions', _walletDimensionsCtrl),
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 8),
+            child: Text(
+              'Select Brand, Category (Slim / Cardholder / Classic), and Material in Step 1.',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ),
+        ] else ...[
+          Row(
+            children: [
+              Expanded(child: _field('Dial Size', _dialSizeCtrl)),
+              const SizedBox(width: 12),
+              Expanded(child: _field('Dial Color', _dialColorCtrl)),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(child: _field('Case Material', _caseCtrl)),
+              const SizedBox(width: 12),
+              Expanded(child: _field('Case Color', _caseColorCtrl)),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(child: _field('Strap Mat.', _strapMatCtrl)),
+              const SizedBox(width: 12),
+              Expanded(child: _field('Strap Color', _strapColCtrl)),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(child: _field('Strap Width', _strapWidthCtrl)),
+              const SizedBox(width: 12),
+              Expanded(child: _field('Movement', _movementCtrl)),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(child: _field('Glass', _glassCtrl)),
+              const SizedBox(width: 12),
+              Expanded(child: _field('Water Res.', _waterCtrl)),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(child: _field('Hour Markers', _hourMarkersCtrl)),
+              const SizedBox(width: 12),
+              const Expanded(child: SizedBox()),
+            ],
+          ),
+        ],
       ],
     );
   }

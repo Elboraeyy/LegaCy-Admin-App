@@ -2066,7 +2066,21 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
 
   Widget _buildSpecsContent() {
     final specs = _product['specs'] as Map<String, dynamic>? ?? {};
-    if (specs.isEmpty) {
+    const hiddenKeys = {
+      'lowStockThreshold',
+      'warehouseId',
+      'supplierPrice',
+      'additionalCosts',
+      'purchaseDate',
+      'invoiceNumber',
+    };
+    final visibleEntries = specs.entries
+        .where((e) =>
+            !hiddenKeys.contains(e.key) &&
+            e.value != null &&
+            e.value.toString().trim().isNotEmpty)
+        .toList();
+    if (visibleEntries.isEmpty) {
       return Center(
         child: Text(
           'No specifications provided.',
@@ -2077,7 +2091,15 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
-        children: specs.entries.map((e) {
+        children: visibleEntries.map((e) {
+          final rawValue = e.value.toString();
+          final displayValue = e.key == 'productType'
+              ? (rawValue.toLowerCase() == 'wallet'
+                  ? 'Wallet'
+                  : rawValue.toLowerCase() == 'watch'
+                      ? 'Watch'
+                      : rawValue)
+              : rawValue;
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Row(
@@ -2096,7 +2118,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
                 Expanded(
                   flex: 3,
                   child: Text(
-                    e.value.toString(),
+                    displayValue,
                     style: GoogleFonts.inter(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
@@ -2115,6 +2137,13 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen>
 
   String _formatKey(String key) {
     if (key.isEmpty) return key;
+    const labels = {
+      'productType': 'Product Type',
+      'color': 'Color',
+      'material': 'Material',
+      'dimensions': 'Dimensions',
+    };
+    if (labels.containsKey(key)) return labels[key]!;
     final text = key.replaceAllMapped(
       RegExp(r'[A-Z]'),
       (match) => ' ${match.group(0)}',
